@@ -166,7 +166,7 @@ function watch(){
   requestAnimationFrame(watch);
 }
 go.onclick = async () => {
-  unlock(); go.disabled=true; go.textContent='Загружаю, около 20 МБ';
+  unlock(); go.disabled=true; go.textContent='Загружаю, около 15 МБ';
   try {
     const st = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false});
     cam.srcObject=st; await cam.play();
