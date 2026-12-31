@@ -4,97 +4,143 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
 <title>Секретарь по фотографии: живой пример</title>
 <style>
 *{box-sizing:border-box;margin:0}
 html,body{height:100%}
 body{background:#8d9ba2;color:#10212b;font:500 16px/1.4 -apple-system,"SF Pro Text",Roboto,"Segoe UI",Arial,sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased}
 #stage{position:fixed;inset:0;margin:auto;max-width:560px;overflow:hidden;background:#99a8af}
-#face{position:absolute;inset:0;width:100%;height:100%;display:block}
+#face{position:absolute;left:0;right:0;top:0;bottom:calc(var(--p,190px) - 22px);background:#99a8af url(clips/poster.jpg) 50% 30%/cover}
+#face video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 30%}
+#face canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 30%;opacity:0;transition:opacity .22s}
+#face canvas.on{opacity:1;transition:none}
+#talk{opacity:0;transition:opacity .14s linear}
+#talk.on{opacity:1}
 #cam{position:absolute;top:calc(14px + env(safe-area-inset-top));right:14px;width:84px;height:112px;border-radius:14px;object-fit:cover;transform:scaleX(-1);border:2px solid #fff;display:none;background:#5d6b72}
 .live #cam{display:block}
 #seen{position:absolute;top:calc(14px + env(safe-area-inset-top));left:14px;right:112px;font-size:15px;font-weight:600;color:#10212b;display:none}
 .live #seen{display:block}
-#panel{position:absolute;left:0;right:0;bottom:0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));background:#f3f7f9;border-radius:22px 22px 0 0}
+#panel{position:absolute;left:0;right:0;bottom:0;padding:14px 16px calc(12px + env(safe-area-inset-bottom));background:#f3f7f9;border-radius:22px 22px 0 0}
 #say{min-height:50px;font-size:19px;line-height:1.3;font-weight:650;letter-spacing:-.01em}
-.row{display:flex;gap:8px;margin-top:12px}
-button{font:inherit;font-weight:650;border:0;border-radius:13px;min-height:50px;padding:0 14px;cursor:pointer;color:#10212b;background:#d9e4e9;flex:1}
+.row{display:flex;gap:8px;margin-top:10px}
+#rep{background:#10212b;color:#fff}
+#rep.rec{background:#b3261e}
+button{font:inherit;font-weight:650;border:0;border-radius:13px;min-height:46px;padding:0 10px;cursor:pointer;color:#10212b;background:#d9e4e9;flex:1}
 #go{background:#1258a8;color:#fff}
 #go[disabled]{background:#5c7f9f}
 .live #go{display:none}
 button:active{transform:scale(.98)}
 button:focus-visible{outline:3px solid #e08a1e;outline-offset:2px}
-#note{margin-top:12px;font-size:13px;color:#44565f}
+#note{margin-top:10px;line-height:1.3;font-size:12.5px;color:#44565f}
 @media(min-width:561px){#stage{top:3vh;bottom:3vh;border-radius:26px}}
 @media(max-height:620px){#say{font-size:16px;min-height:42px}#note{font-size:12px}}
 </style>
 </head>
 <body>
 <main id="stage">
-  <canvas id="face" role="img" aria-label="Секретарь, который реагирует на мимику"></canvas>
+  <div id="face" role="img" aria-label="Секретарь, который реагирует на мимику"><video id="base" playsinline muted loop preload="auto" src="live/speech.mp4"></video><video id="idle" playsinline muted loop autoplay src="clips/idle.mp4"></video><canvas id="live" width="896" height="1120"></canvas><video id="talk" playsinline preload="auto"></video></div>
   <video id="cam" playsinline muted></video>
   <div id="seen" aria-live="polite"></div>
   <section id="panel">
-    <div id="say" aria-live="polite">Включите камеру: улыбнитесь, кивните или помашите рукой</div>
-    <div class="row"><button id="go">Включить камеру</button></div>
-    <div class="row"><button data-say="day">Что сегодня?</button><button data-say="call">Запиши звонок</button></div>
-    <p id="note">Лицо вымышленное, сделано из одной фотографии. Видео с камеры остаётся на вашем устройстве. Ответы здесь записаны заранее, в готовом приложении на них отвечает GPT.</p>
+    <div id="say" aria-live="polite">Улыбнитесь ему в камеру или скажите фразу, он повторит</div>
+    <div class="row"><button id="go">Включить камеру</button><button id="rep">Повтори за мной</button></div>
+    <div class="row"><button data-live="plan">Что завтра?</button><button data-live="mail">Что в почте?</button></div>
+    
+    <p id="note">Лицо вымышленное, из одной фотографии. Видео и голос остаются на вашем устройстве. Губы двигаются по звуку, поэтому он произнесёт любую фразу. Ответы здесь записаны заранее, в приложении отвечает GPT.</p>
   </section>
 </main>
-<script src="lib/delaunator.min.js"></script>
 <script type="module">
-import {createAvatar} from './avatar.js';
-const $ = s => document.querySelector(s), stage=$('#stage'), cam=$('#cam'), say=$('#say'), seen=$('#seen'), go=$('#go');
+import {track} from './live/track.js';
+const $ = s => document.querySelector(s), stage=$('#stage'), cam=$('#cam'), say=$('#say'), seen=$('#seen'), go=$('#go'), idle=$('#idle'), talkV=$('#talk');
 const LINES = {
   hello:'Здравствуйте, я ваш секретарь. Улыбнитесь, кивните или помашите мне.',
   smile:'Какая хорошая улыбка. Рад вас видеть.', nod:'Понял, вы согласны. Записываю.',
   shake:'Хорошо, тогда не делаем.', wow:'Вижу, вы удивились. Рассказать подробнее?',
   away:'Я подожду, пока вы вернётесь.', palm:'И вам привет. Чем помочь?', thumb:'Отлично, принято.',
-  day:'Сегодня две встречи: в одиннадцать и в четыре. Между ними время свободно.',
-  call:'Записал звонок на три часа дня. Напомню за десять минут.'
+};
+const LIVE = {
+  plan:'Завтра в десять утра встреча с подрядчиком, после обеда свободно. Перенести звонок на пятницу?',
+  mail:'Пришло три письма. Два могут подождать, в третьем просят подтвердить встречу до вечера. Подтвердить?'
 };
 const SEEN = {smile:'Вижу улыбку', nod:'Вижу кивок', shake:'Вижу, что вы против', wow:'Вижу удивление', away:'Вас не видно', palm:'Вижу, что вы машете', thumb:'Вижу большой палец'};
 const q = new URLSearchParams(location.search);
 
-const img = new Image(); img.src='face.jpg'; await img.decode();
-const av = createAvatar($('#face'), img, await (await fetch('landmarks.json')).json());
+const fit=()=>stage.style.setProperty('--p',$('#panel').offsetHeight+'px'); fit(); new ResizeObserver(fit).observe($('#panel'));
 
-const fit=()=>{ av.st.panel=$('#panel').offsetHeight-22; }; fit(); new ResizeObserver(fit).observe($('#panel'));
-
-// ---------- голос
-let ac, talk=null; const sounds={};
-async function sound(k){
-  if (sounds[k]) return sounds[k];
-  const raw = await (await fetch(`voice/${k}.m4a`)).arrayBuffer();
-  const b = await new Promise((ok,no)=>ac.decodeAudioData(raw,ok,no)), d=b.getChannelData(0), n=Math.round(b.sampleRate/50), env=[];
-  for (let i=0;i<d.length;i+=n){ let s=0; const e=Math.min(d.length,i+n); for(let j=i;j<e;j++) s+=d[j]*d[j]; env.push(Math.sqrt(s/(e-i))); }
-  const top=[...env].sort((a,b)=>a-b)[Math.floor(env.length*.93)]||1;
-  return sounds[k]={b, env:env.map(v=>Math.min(1,v/top))};
+// ---------- лицо: ролики начинаются и кончаются одной и той же позой покоя, поэтому стыкуются без скачка
+const clips={}, load=k=>clips[k] ||= fetch(`clips/${k}.mp4`).then(r=>{ if(!r.ok) throw r.status; return r.blob(); }).then(b=>URL.createObjectURL(b)).catch(e=>{ delete clips[k]; throw e; });
+Object.keys(LINES).reduce((p,k)=>p.then(()=>load(k)).catch(()=>{}), Promise.resolve());
+let unlocked=false, talk=null, busy=false; const last={};
+function unlock(){                                 // iPhone разрешает звук только после нажатия
+  idle.play().catch(()=>{}); if(unlocked) return; unlocked=true;
+  talkV.muted=true; talkV.src='clips/thumb.mp4'; talkV.play().then(()=>{ if(!talk) talkV.pause(); talkV.muted=false; }).catch(()=>{ talkV.muted=false; });
 }
-function unlock(){ ac = ac || new (window.AudioContext||window.webkitAudioContext)(); if(ac.state!=='running') ac.resume(); }
-const last={}; let busy=false;
+function stop(){ if(!talk) return; if(talk.live) return endLive(); talk=null; idle.currentTime=0; idle.play().catch(()=>{}); talkV.classList.remove('on'); }
 async function speak(k, force){
   const t=performance.now();
   if ((busy||talk) && !force) return false;
   if (!force && t-(last[k]||-1e9) < 9000) return false;
   last[k]=t; busy=true;
-  if (talk) { try{talk.src.stop()}catch{} talk=null; }
   try {
-    const s = await sound(k), src=ac.createBufferSource();
-    src.buffer=s.b; src.connect(ac.destination); src.start();
-    say.textContent=LINES[k];
-    const me = talk = {src, env:s.env, t0:ac.currentTime};
-    const end=()=>{ if(talk===me) talk=null; }; src.onended=end; setTimeout(end, s.b.duration*1000+600);
-  } catch { say.textContent=LINES[k]; }
+    const url=await load(k);
+    if (talk?.live) endLive();
+    if (talk){ talkV.classList.remove('on'); await new Promise(r=>setTimeout(r,140)); }
+    const me=talk={k}; talkV.muted=false; talkV.src=url; await talkV.play();
+    const show=()=>{ if(talk===me){ talkV.classList.add('on'); say.textContent=LINES[k]; } };
+    talkV.requestVideoFrameCallback ? talkV.requestVideoFrameCallback(show) : setTimeout(show,60);
+  } catch { talk=null; say.textContent=LINES[k]; }
   busy=false; return true;
 }
+talkV.onended=stop;
+
+// ---------- живая речь: любой звук -> губы. Рот берётся из сетки положений и держится на голове из ролика покоя
+const base=$('#base'), cv=$('#live'), g=cv.getContext('2d',{alpha:false}), off=()=>{ const c=document.createElement('canvas'); return [c,c.getContext('2d')]; };
+const [ca,a]=off(), [cb,b]=off(); let M, sheet, mask, AC, face3;
+const pic=u=>new Promise((ok,no)=>{ const i=new Image(); i.onload=()=>ok(i); i.onerror=no; i.src=u; });
+const ready=()=> face3 ||= Promise.all([fetch('live/mouth.json').then(r=>r.json()),pic('live/mouth.jpg'),pic('live/mask.png')]).then(([m,s,k])=>{ M=m; sheet=s; mask=k; for(const c of [ca,cb]){ c.width=m.w; c.height=m.h; } }).catch(e=>{ face3=null; throw e; });
+ready().catch(()=>{});
+const audio=()=>{ AC ||= new (window.AudioContext||window.webkitAudioContext)(); if(AC.state!=='running') AC.resume(); return AC; };
+const place=(v,t)=>{ let i=0; while(i<t.length-2 && v>t[i+1]) i++; return [i,Math.min(1,Math.max(0,(v-t[i])/(t[i+1]-t[i])))]; };
+function mouth(frame,o,w,mix=1){                        // o раскрытие, w ширина губ
+  g.globalAlpha=1; g.setTransform(1,0,0,1,0,0); g.drawImage(base,0,0,896,1120); if(mix<1){ g.globalAlpha=1-mix; g.drawImage(idle,0,0,896,1120); g.globalAlpha=1; } if(o<.004) return;
+  const [i,fi]=place(o,M.ops), [j,fj]=place(w,M.q), W=M.w, H=M.h, put=(c,x,y,al)=>{ c.globalAlpha=al; c.drawImage(sheet,x*W,y*H,W,H,0,0,W,H); };
+  a.globalCompositeOperation='source-over'; put(a,i,j,1); put(a,i+1,j,fi); put(b,i,j+1,1); put(b,i+1,j+1,fi);
+  a.globalAlpha=fj; a.drawImage(cb,0,0); a.globalAlpha=1; a.globalCompositeOperation='destination-in'; a.drawImage(mask,0,0);
+  g.setTransform(...M.head[Math.min(M.head.length-1,Math.max(0,frame))]); g.globalAlpha=Math.min(1,o/.04); g.drawImage(ca,0,0); g.setTransform(1,0,0,1,0,0); g.globalAlpha=1;
+}
+function endLive(){ const t=talk; talk=null; try{ t.src.onended=null; t.src.stop(); }catch{} idle.currentTime=0; cv.classList.remove('on'); setTimeout(()=>{ if(!talk?.live) base.pause(); },260); }
+async function sayBuffer(buf, text){              // buf - AudioBuffer: ответ GPT, запись с микрофона, что угодно
+  await ready(); if(talk) stop(); const T=track(buf.getChannelData(0),buf.sampleRate,M), src=audio().createBufferSource(); src.buffer=buf; src.connect(AC.destination);
+  const t0=AC.currentTime+.06, me=talk={live:1,src,n:0}; src.start(t0); src.onended=()=>{ if(talk===me) setTimeout(()=>talk===me&&endLive(),160); }; say.textContent=text;
+  idle.play().catch(()=>{}); base.currentTime=0; base.play().catch(()=>{}); const lag=()=>AC.outputLatency||AC.baseLatency||0;
+  const step=(_,m)=>{ if(talk!==me) return; const p=(AC.currentTime-t0-lag())*25-.5, i=Math.floor(p), f=p-i, at=q=>i<0?0:(q[i]||0)*(1-f)+(q[i+1]||0)*f;
+    mouth(Math.round((m?m.mediaTime:base.currentTime)*25), at(T.open), i<0?0:at(T.wide), Math.min(1,me.n/6)); me.n++; cv.classList.add('on'); next(); };
+  const next=()=> base.requestVideoFrameCallback && !base.paused ? base.requestVideoFrameCallback(step) : requestAnimationFrame(step); next(); return T;
+}
+const sounds={};
+async function live(k){ audio(); const buf=sounds[k] ||= await fetch(`voice/${k}.m4a`).then(r=>r.arrayBuffer()).then(x=>AC.decodeAudioData(x)); return sayBuffer(buf,LIVE[k]); }
+document.querySelectorAll('[data-live]').forEach(b=>b.onclick=()=>{ unlock(); live(b.dataset.live).catch(()=>{ say.textContent='Не загрузилось. Проверьте интернет и нажмите ещё раз.'; }); });
+
+// ---------- повторить за человеком
+const rep=$('#rep'); let rec=null; const REP=rep.textContent;
+rep.onclick=async()=>{
+  unlock(); audio(); if(rec){ rec.stop(); return; }
+  if(talk) stop(); let st;
+  try { st=await navigator.mediaDevices.getUserMedia({audio:true}); } catch { say.textContent='Микрофон закрыт. Разрешите его в настройках браузера и нажмите ещё раз.'; return; }
+  const parts=[]; busy=true; rec=new MediaRecorder(st); rec.ondataavailable=e=>parts.push(e.data); rep.classList.add('rec'); rep.textContent='Готово'; say.textContent='Говорите, я слушаю';
+  const lim=setTimeout(()=>rec?.stop(),12000);
+  rec.onstop=async()=>{ clearTimeout(lim); st.getTracks().forEach(t=>t.stop()); const type=rec.mimeType; rec=null; busy=false; rep.classList.remove('rec'); rep.textContent=REP;
+    try { const buf=await AC.decodeAudioData(await new Blob(parts,{type}).arrayBuffer()), x=buf.getChannelData(0); let m=0; for(const v of x) m=Math.max(m,Math.abs(v)); if(m<.01) throw 0; for(let i=0;i<x.length;i++) x[i]*=.8/m; await sayBuffer(buf,'Повторяю за вами'); }
+    catch { say.textContent='Ничего не услышал. Нажмите и скажите фразу ещё раз.'; } };
+  rec.start();
+};
 
 // ---------- что видим у собеседника
 const user={smile:0,brow:0,yaw:0,pitch:0,roll:0,here:false};
-let act=null;                                     // ответное движение головы
 let hist=[], smileT=0, wowT=0, lostT=0, palmT=0, thumbT=0, quiet=0;
-function react(k){ if(speak(k)){ seen.textContent=SEEN[k]; quiet=performance.now();
-  if(k==='nod'||k==='thumb') act={k:'nod',t:performance.now()}; if(k==='shake') act={k:'shake',t:performance.now()}; } }
+function react(k){ if(busy||talk||performance.now()-(last[k]||-1e9)<9000) return; speak(k); seen.textContent=SEEN[k]; quiet=performance.now(); setTimeout(()=>{ if(performance.now()-quiet>3300) seen.textContent=''; },3500); }
 function swings(key, min){                        // сколько раз голова качнулась туда и обратно
   let n=0, dir=0, ext=hist[0]?.[key];
   for (const h of hist){ const d=h[key]-ext;
@@ -120,32 +166,6 @@ function onHand(t, name){
   palmT = name==='Open_Palm' ? (palmT||t) : 0; if (palmT && t-palmT>350) react('palm');
   thumbT = name==='Thumb_Up' ? (thumbT||t) : 0; if (thumbT && t-thumbT>350) react('thumb');
 }
-
-// ---------- движение
-let blinkAt=performance.now()+1800, prev=performance.now();
-const S=av.st, to=(k,v,sp,dt)=>{ S[k]+=(v-S[k])*(1-Math.exp(-sp*dt)); };
-const fixed = q.get('pose');
-function frame(t){
-  const dt=Math.min(.05,(t-prev)/1000); prev=t;
-  if (fixed){ fixed.split(',').forEach(p=>{const [k,v]=p.split(':'); S[k]=+v;}); av.draw(); return; }
-  let jaw=0;
-  if (talk){ const i=(ac.currentTime-talk.t0)*50, e=talk.env, a=e[Math.floor(i)]||0, b=e[Math.floor(i)+1]||0; jaw=(a+(b-a)*(i%1)); jaw=Math.max(0,jaw-.12)*.62; }
-  to('jaw', jaw, 26, dt);
-  const near = user.here ? 1 : 0;
-  to('smile', Math.min(1, near*Math.max(0,user.smile-.12)*1.35 + (talk?.12:.04)), 7, dt);
-  to('brow', near*Math.max(0,user.brow-.2)*1.1 + (talk?.22*Math.max(0,Math.sin(t/420)):0), 8, dt);
-  let ny=near*user.yaw*.45 + Math.sin(t/2300)*.025 + (talk?Math.sin(t/610)*.03:0);
-  let np=near*Math.max(-.3,Math.min(.3,user.pitch))*.25 + Math.sin(t/1700)*.012 + (talk?Math.sin(t/370)*.022:0);
-  if (act){ const a=(t-act.t)/1000; if(a>1.3) act=null; else { const w=Math.sin(a*Math.PI*3.1)*(1-a/1.3); if(act.k==='nod') np+=Math.abs(w)*.2; else ny+=w*.2; } }
-  to('yaw', Math.max(-.3,Math.min(.3,ny)), 9, dt); to('pitch', np, 12, dt);
-  to('roll', near*Math.max(-.25,Math.min(.25,user.roll))*.4 + Math.sin(t/3100)*.012, 6, dt);
-  const b=(t-blinkAt)/1000; S.blink = b<0?0 : b<.07? b/.07 : b<.11?1 : b<.24? 1-(b-.11)/.13 : 0;
-  if (b>.24) blinkAt=t+1700+Math.random()*3200;
-  if (seen.textContent && t-quiet>3500) seen.textContent='';
-  av.draw(); requestAnimationFrame(frame);
-}
-requestAnimationFrame(frame);
-if (fixed) addEventListener('resize',()=>requestAnimationFrame(frame));
 
 // ---------- камера
 let faceAI, handAI, lastV=-1, n=0;
@@ -177,7 +197,7 @@ go.onclick = async () => {
 document.querySelectorAll('[data-say]').forEach(b=>b.onclick=()=>{ unlock(); speak(b.dataset.say,true); });
 
 // проверка без камеры: ?test=1
-if (q.has('test')) window.__t = {av, user, onFace, onHand, swings, loadAI, speak, sound, unlock, ai:()=>[faceAI,handAI], last, seen};
+if (q.has('test')) window.__t = {user, load, idle, talkV, live, sayBuffer, mouth, ready, cv, get M(){return M}, get AC(){return AC}, set AC(v){AC=v}, st:()=>({talk,busy}), onFace, onHand, swings, loadAI, speak, unlock, ai:()=>[faceAI,handAI], last, seen};
 </script>
 </body>
 </html>
